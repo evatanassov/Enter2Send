@@ -18,6 +18,7 @@ object BridgePreferences {
     }
 
     private const val KEY_LAST_DIAGNOSTIC = "last_diagnostic"
+    private const val KEY_EXCLUDED_PACKAGES = "excluded_packages"
 
     fun isAppEnabled(context: Context, profile: SupportedAppProfile): Boolean =
         context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
@@ -31,6 +32,32 @@ object BridgePreferences {
         context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(profile.preferenceKey, enabled)
+            .apply()
+    }
+
+    fun getExcludedPackages(context: Context): Set<String> {
+        val stored = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
+            .getStringSet(KEY_EXCLUDED_PACKAGES, emptySet())
+            ?: emptySet()
+        return stored.mapNotNull(EnterKeyPolicy::normalizePackageName).toSet()
+    }
+
+    fun isPackageExcluded(context: Context, packageName: String?): Boolean =
+        EnterKeyPolicy.isPackageExcluded(packageName, getExcludedPackages(context))
+
+    fun setPackageExcluded(
+        context: Context,
+        packageName: String,
+        excluded: Boolean
+    ) {
+        val updated = EnterKeyPolicy.updateExcludedPackages(
+            current = getExcludedPackages(context),
+            packageName = packageName,
+            excluded = excluded
+        )
+        context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_EXCLUDED_PACKAGES, updated)
             .apply()
     }
 

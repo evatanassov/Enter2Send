@@ -60,55 +60,29 @@ class ChatGptKeyAccessibilityService : AccessibilityService() {
         }
 
         if (event.action != KeyEvent.ACTION_DOWN) return false
+
+        if (EnterKeyPolicy.shouldPassThroughModifiedEnter(
+                isShiftPressed = event.isShiftPressed,
+                isCtrlPressed = event.isCtrlPressed,
+                isAltPressed = event.isAltPressed,
+                isMetaPressed = event.isMetaPressed
+            )
+        ) {
+            consumedKeyCode = null
+            return false
+        }
+
         if (event.repeatCount > 0) return consumedKeyCode == event.keyCode
 
         val diag = StringBuilder()
         val timeStr = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         diag.append("Time: ").append(timeStr)
             .append(" | Key: ").append(event.keyCode)
-            .append(" | Shift: ").append(event.isShiftPressed).append("\n")
+            .append("\n")
 
         val activeApp = activeAppRoot(diag) ?: run {
             BridgePreferences.setLastDiagnostic(this, diag.toString())
             resetSendOperation()
-            return false
-        }
-
-        if (event.isShiftPressed) {
-            val composer = findFocusedComposer(activeApp.root, activeApp.profile, diag) ?: run {
-                diag.append("Result: Shift+Enter ignored (no composer found)\n")
-                BridgePreferences.setLastDiagnostic(this, diag.toString())
-                return false
-            }
-            val text = composer.text?.toString() ?: ""
-            val start = composer.textSelectionStart
-            val end = composer.textSelectionEnd
-            val newText = if (start >= 0 && end >= start && end <= text.length) {
-                text.substring(0, start) + "\n" + text.substring(end)
-            } else {
-                text + "\n"
-            }
-            val args = android.os.Bundle().apply {
-                putCharSequence(
-                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                    newText
-                )
-            }
-            val setSuccess = composer.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-            if (setSuccess) {
-                val newCursor = if (start >= 0 && end >= start && end <= text.length) start + 1 else newText.length
-                val selectionArgs = android.os.Bundle().apply {
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, newCursor)
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, newCursor)
-                }
-                composer.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectionArgs)
-                consumedKeyCode = event.keyCode
-                diag.append("Result: Shift+Enter inserted newline\n")
-                BridgePreferences.setLastDiagnostic(this, diag.toString())
-                return true
-            }
-            diag.append("Result: Shift+Enter ACTION_SET_TEXT returned false\n")
-            BridgePreferences.setLastDiagnostic(this, diag.toString())
             return false
         }
 
@@ -203,6 +177,11 @@ class ChatGptKeyAccessibilityService : AccessibilityService() {
 
         val rootPkg = root.packageName?.toString()
         diag?.append("Package: ${rootPkg ?: "null"} (windowId=${root.windowId})\n")
+
+        if (BridgePreferences.isPackageExcluded(this, rootPkg)) {
+            diag?.append("Skipped: $rootPkg is excluded\n")
+            return null
+        }
 
         val profile = SupportedAppProfiles.forPackage(rootPkg) ?: run {
             diag?.append("Profile: None matched package $rootPkg\n")

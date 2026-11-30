@@ -8,6 +8,14 @@
     <string name="master_switch_label">Enter-to-send enabled</string>
     <string name="master_switch_summary">Pause every Enter2Send integration without revoking accessibility access.</string>
     <string name="supported_apps_label">Supported apps</string>
+    <string name="excluded_apps_label">Excluded apps</string>
+    <string name="excluded_apps_summary">Disable Enter2Send completely in selected apps, email clients, browsers, or installed web apps.</string>
+    <string name="excluded_apps_empty">No apps excluded yet.</string>
+    <string name="manage_excluded_apps">Manage excluded apps</string>
+    <string name="manage_excluded_apps_title">Excluded apps</string>
+    <string name="search_apps_hint">Search by app name or package…</string>
+    <string name="remove_excluded_app">Remove</string>
+    <string name="done">Done</string>
     <string name="service_on">Accessibility service: ON</string>
     <string name="service_off">Accessibility service: OFF</string>
     <string name="service_on_summary">Enter2Send can receive physical keyboard events for supported apps.</string>
