@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var serviceSummary: TextView
     private lateinit var masterSwitch: Switch
     private lateinit var excludedAppsContainer: LinearLayout
+    private lateinit var browserKeywordsText: TextView
     private lateinit var diagnosticText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -142,6 +143,29 @@ class MainActivity : Activity() {
             })
         })
 
+        content.addView(sectionHeading(getString(R.string.browser_filter_label)))
+        content.addView(sectionCard().apply {
+            addView(textView(getString(R.string.browser_filter_summary), 14f, COLOR_MUTED).apply {
+                setPadding(0, 0, 0, dp(10))
+            })
+            browserKeywordsText = textView("", 13f, COLOR_INK, true).apply {
+                typeface = Typeface.MONOSPACE
+                setPadding(0, 0, 0, dp(12))
+            }
+            addView(browserKeywordsText)
+            addView(Button(this@MainActivity).apply {
+                text = getString(R.string.edit_browser_keywords)
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                backgroundTintList = ColorStateList.valueOf(COLOR_PRIMARY)
+                setOnClickListener { showBrowserKeywordsDialog() }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            })
+        })
+
         content.addView(sectionHeading(getString(R.string.keyboard_controls_label)))
         content.addView(sectionCard().apply {
             addView(textView(getString(R.string.key_help), 15f, COLOR_INK))
@@ -207,7 +231,55 @@ class MainActivity : Activity() {
             if (enabled) R.string.service_on_summary else R.string.service_off_summary
         )
         refreshExcludedAppsList()
+        refreshBrowserKeywords()
         diagnosticText.text = BridgePreferences.getLastDiagnostic(this)
+    }
+
+    private fun refreshBrowserKeywords() {
+        val keywords = BridgePreferences.getBrowserAllowedKeywords(this)
+        val formatted = if (keywords.isEmpty()) {
+            getString(R.string.browser_filter_empty)
+        } else {
+            BrowserContextMatcher.formatKeywords(keywords)
+        }
+        browserKeywordsText.text = getString(R.string.browser_filter_active_prefix) + formatted
+    }
+
+    private fun showBrowserKeywordsDialog() {
+        val current = BrowserContextMatcher.formatKeywords(
+            BridgePreferences.getBrowserAllowedKeywords(this)
+        )
+        val input = EditText(this).apply {
+            hint = getString(R.string.edit_browser_keywords_hint)
+            setText(current)
+            setSelection(current.length)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+            addView(
+                input,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.edit_browser_keywords_title))
+            .setView(container)
+            .setPositiveButton(getString(R.string.save)) { _, _ ->
+                BridgePreferences.setBrowserAllowedKeywords(this, input.text?.toString().orEmpty())
+                refreshBrowserKeywords()
+            }
+            .setNeutralButton(getString(R.string.reset_defaults)) { _, _ ->
+                BridgePreferences.resetBrowserAllowedKeywords(this)
+                refreshBrowserKeywords()
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
     }
 
     private fun refreshExcludedAppsList() {

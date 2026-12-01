@@ -192,11 +192,121 @@ class ChatGptKeyAccessibilityService : AccessibilityService() {
         diag?.append("Profile: ${profile.displayName} (enabled=$enabled)\n")
 
         if (!enabled) return null
+
+        if (BrowserContextMatcher.isGenericBrowserPackage(rootPkg)) {
+            val browserContext = extractBrowserContext(focusedWindow, root)
+            val allowedKeywords = BridgePreferences.getBrowserAllowedKeywords(this)
+            diag?.append("Browser: ${browserContext.formatForDiagnostics()}\n")
+            if (!BrowserContextMatcher.shouldAllowProfileInPackage(
+                    packageName = rootPkg,
+                    profile = profile,
+                    browserContext = browserContext,
+                    allowedBrowserKeywords = allowedKeywords
+                )
+            ) {
+                diag?.append(
+                    "Skipped: browser page did not match allowed keywords (${
+                        BrowserContextMatcher.formatKeywords(allowedKeywords).ifEmpty { "none" }
+                    })\n"
+                )
+                return null
+            }
+        }
+
         if (!hasRequiredWindowIdentity(root, profile)) {
             diag?.append("WindowIdentity: Required identity missing\n")
             return null
         }
         return ActiveAppRoot(profile, root)
+    }
+
+    private fun extractBrowserContext(
+        focusedWindow: AccessibilityWindowInfo?,
+        root: AccessibilityNodeInfo
+    ): BrowserContext {
+        val windowTitle = focusedWindow?.title?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        val paneTitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            root.paneTitle?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+
+        var urlBar: String? = null
+        val webViewTitles = mutableListOf<String>()
+        val headerTitles = mutableListOf<String>()
+        val rootBounds = Rect()
+        root.getBoundsInScreen(rootBounds)
+        val headerMaxBottom = if (!rootBounds.isEmpty) {
+            rootBounds.top + (rootBounds.height() * 0.2f).toInt().coerceAtLeast(180)
+        } else {
+            300
+        }
+
+        var visited = 0
+        fun visit(node: AccessibilityNodeInfo) {
+            if (visited >= MAX_BROWSER_CONTEXT_NODES) return
+            visited += 1
+
+            val viewId = node.viewIdResourceName
+            val className = node.className?.toString() ?: ""
+
+            if (urlBar == null && BrowserContextMatcher.isUrlBarViewId(viewId)) {
+                val candidate = node.text?.toString()?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                if (candidate != null) {
+                    urlBar = candidate
+                }
+            }
+
+            if (className == "android.webkit.WebView") {
+                node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    if (webViewTitles.size < 4) webViewTitles += it
+                }
+                if (!node.isEditable) {
+                    node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                        if (webViewTitles.size < 4) webViewTitles += it
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    node.paneTitle?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                        if (webViewTitles.size < 4) webViewTitles += it
+                    }
+                }
+            } else if (!node.isEditable && node.isVisibleToUser) {
+                if (BrowserContextMatcher.isHeaderTitleViewId(viewId)) {
+                    val bounds = Rect()
+                    node.getBoundsInScreen(bounds)
+                    if (bounds.isEmpty || bounds.top <= headerMaxBottom) {
+                        val candidate = node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                        if (candidate != null && headerTitles.size < 4) {
+                            headerTitles += candidate
+                        }
+                    }
+                }
+            }
+
+            // Never inspect children of editable composer inputs
+            if (node.isEditable && !BrowserContextMatcher.isUrlBarViewId(viewId)) {
+                return
+            }
+
+            for (index in 0 until node.childCount) {
+                if (visited >= MAX_BROWSER_CONTEXT_NODES) return
+                node.getChild(index)?.let(::visit)
+            }
+        }
+
+        visit(root)
+
+        return BrowserContext(
+            windowTitle = windowTitle,
+            paneTitle = paneTitle,
+            urlBar = urlBar,
+            webViewTitles = webViewTitles,
+            headerTitles = headerTitles
+        )
     }
 
     private fun interactiveWindows(): List<AccessibilityWindowInfo> {
@@ -880,6 +990,7 @@ class ChatGptKeyAccessibilityService : AccessibilityService() {
         private const val CLASS_VIEW = "android.view.View"
         private const val MAX_COMPOSER_ANCESTOR_LEVELS = 10
         private const val MAX_COMPOSER_ANCHOR_ANCESTORS = 3
+        private const val MAX_BROWSER_CONTEXT_NODES = 120
         private const val SEND_POLL_INTERVAL_MS = 100L
         private const val SEND_CONFIRM_TIMEOUT_MS = 3_000L
         private const val SEND_CLEAR_CONFIRM_POLLS = 2
